@@ -125,8 +125,8 @@ full the card is.
   asking. Folders are copied and deleted with everything in them. Pasting a copy where the name is
   taken adds a number, e.g. `app (2).uf2`. Esc unmarks, then forgets what was copied.
 * **Tab** opens the same actions as a menu: Copy, Cut (to move), Paste, Delete, Show all files.
-* On the RP2350, the two menu files in the root (`pml2350.uf2`, `pml2350-classic.uf2`) can't be
-  deleted or moved from here.
+* On the RP2350, the two menu files in the root (`pml2350.uf2`, `pml2350-classic.uf2`; on the
+  Pico LiPo 2 `pmllipo2.uf2`, `pmllipo2-classic.uf2`) can't be deleted or moved from here.
 
 | <img src="docs/screenshots/gui/files-menu.png" width="260" alt="The Tab menu in Files"> | <img src="docs/screenshots/gui/files-delete.png" width="260" alt="Deleting a folder"> |
 |:---:|:---:|
@@ -280,7 +280,8 @@ Switching between the two:
 * **ESP32-P4:** both menus are in the one loader. `ui=classic` in `picomultiloader.cfg` picks the
   classic one at switch-on. **Control center (F1) > Menu style** (graphical) and **Setup > Menu
   style** (classic) save the other one and restart into it.
-* **RP2350:** both menus are files on the SD card, `pml2350.uf2` and `pml2350-classic.uf2`. The boot
+* **RP2350:** both menus are files on the SD card, `pml2350.uf2` and `pml2350-classic.uf2`
+  (`pmllipo2.uf2` and `pmllipo2-classic.uf2` on the Pico LiPo 2). The boot
   stub loads the classic one if `picomultiloader.cfg` has the line `ui=classic`, otherwise the
   graphical one; if the chosen file is missing it loads the other. Switch in the menu itself:
   **Control center (F1) > Menu style** in the graphical menu, **Setup > Menu style** in the classic
@@ -648,10 +649,12 @@ To go back to the loader from a sketch, put `loader_api.h` in the sketch folder 
 ## Raspberry Pi Pico / Pico 2 W build (RP2040 / RP2350)
 
 The [rp2xxx/](rp2xxx/) folder builds the same loader for a Raspberry Pi Pico (RP2040, no Wi-Fi)
-or a Pico 2 W (RP2350, with the web file manager) in the PicoCalc. No other bootloader is needed.
+or a Pico 2 W (RP2350, with the web file manager) in the PicoCalc, and for a Pimoroni Pico LiPo 2
+(RP2350B, 16 MB, no Wi-Fi). No other bootloader is needed.
 On the RP2040 the whole loader is the firmware in flash. On the RP2350 only an 8 KB boot stub is
-in flash (apps get `0x2000` to the end of flash), and the full loader is the file `pml2350.uf2` on
-the SD card, which the stub loads into RAM when the menu is wanted.
+in flash (apps get `0x2000` to the end of flash), and the full loader is a file on the SD card
+(`pml2350.uf2`, or `pmllipo2.uf2` on the Pico LiPo 2), which the stub loads into RAM when the
+menu is wanted.
 
 * At power-on it watches the keyboard for half a second. If **Up, F1 or F5** is held, an app
   asked for the menu, or no app is installed, it shows the menu; otherwise it starts the app.
@@ -674,21 +677,36 @@ refused.
 
 ### Install
 
-1. Hold **BOOTSEL** on the Pico, plug it into USB, and copy `PicoMultiLoader-rp2040.uf2` (Pico)
-   or `PicoMultiLoader-rp2350.uf2` (Pico 2 W) or `PicoMultiLoader-lipo2.uf2` (Pico LiPo 2) to the
-   `RPI-RP2` / `RP2350` drive. (The RP2350
-   file uses the UF2 "absolute" family, so it is written to the start of flash whatever partition
-   table is there.)
-2. **RP2350 only:** copy `pml2350.uf2` (and `pml2350-classic.uf2`, if you want to be able to switch
-   to the [classic menu](#the-classic-menu)) to the root of the SD card; for the Pico LiPo 2,
-   `pmllipo2.uf2` and `pmllipo2-classic.uf2`. Without either one the menu can't open: the stub
-   starts the app, or drops into BOOTSEL if there is none. Each board loads only its own files (a
-   menu built for one flash size must not run on the other), so one card can hold both sets.
-3. Put the Pico back in the PicoCalc and switch it on: with no app installed, the menu opens.
-   **Pico LiPo 2:** the board has its own power button and stays off when the PicoCalc (or USB)
-   powers it, so after switching the PicoCalc on, press the LiPo 2's power button. Until then the
-   screen stays black. For BOOTSEL, hold BOOT while pressing that power button.
-4. **Pico 2 W only:** the first time Wi-Fi is turned on (F4, or a network scan in Setup), the
+Each board has its own files (from a [build](#build), in `build-rp2040/`, `build-rp2350/` or
+`build-lipo2/`):
+
+| Board | Flash through BOOTSEL | Copy to the SD card's root |
+|---|---|---|
+| Pico (RP2040) | `PicoMultiLoader-rp2040.uf2` | nothing |
+| Pico 2 W (RP2350) | `PicoMultiLoader-rp2350.uf2` | `pml2350.uf2` and `pml2350-classic.uf2` |
+| Pimoroni Pico LiPo 2 (RP2350B) | `PicoMultiLoader-lipo2.uf2` | `pmllipo2.uf2` and `pmllipo2-classic.uf2` |
+
+1. Put the board in BOOTSEL and copy its file from the table to the `RPI-RP2` / `RP2350` drive.
+   * **Pico, Pico 2 W:** hold **BOOTSEL** and plug the board into USB.
+   * **Pico LiPo 2:** plug its USB-C port into the PC, then hold **BOOT** and press the board's
+     **power button** (plugging in while holding BOOT does nothing: the board stays off until its
+     power button is pressed).
+
+   The RP2350 files use the UF2 "absolute" family, so they are written to the start of flash
+   whatever partition table is there.
+2. **Pico 2 W and Pico LiPo 2:** copy the board's two menu files to the root of the SD card
+   (`*-classic.uf2` is the [classic menu](#the-classic-menu); it can be left out if you won't
+   switch to it). Without either one the menu can't open: the stub starts the app, or drops into
+   BOOTSEL if there is none. Each board loads only its own files, so one card can hold the files
+   for both.
+3. Optional: build the [bundled apps](apps/) (Calculator, Image Editor, Music Player, Text Editor)
+   and copy the folders from `apps/dist/` to the root of the SD card. On the Pico boards they are
+   apps on the card, not part of the menu. The RP2350 builds run on both the Pico 2 W and the
+   Pico LiPo 2.
+4. Put the board in the PicoCalc and switch it on: with no app installed, the menu opens.
+   **Pico LiPo 2:** after switching the PicoCalc on, press the LiPo 2's power button. Until then
+   the screen stays black.
+5. **Pico 2 W only:** the first time Wi-Fi is turned on (F4, or a network scan in Setup), the
    loader copies the Wi-Fi files from `pml2350.uf2` (or `pml2350-classic.uf2`, which carries the same
    ones) into the last 256 KB of flash. That takes a few
    seconds and happens again only when a new `pml2350.uf2` brings different files. The loader
