@@ -792,7 +792,7 @@ static const char *const HELP_TEXT[] = {
     "Copy or Cut, go to another folder, then Paste. Pasting a copy where the name is taken adds a number, e.g. app (2)" PML_APP_EXT ".",
     "Deleting a folder deletes everything in it.",
 #if PML_MENU_FILES
-    "pml2350.uf2 and pml2350-classic.uf2 in the root (the menus) can't be deleted or moved from here.",
+    PML_LOADER_GUI_NAME " and " PML_LOADER_CLASSIC_NAME " in the root (the menus) can't be deleted or moved from here.",
 #endif
     "",
     "#Installing the loader",
@@ -804,8 +804,8 @@ static const char *const HELP_TEXT[] = {
     "PicoMultiLoader-rp2040-classic.uf2 to the drive that appears (PicoMultiLoader-rp2040.uf2 is the graphical "
     "menu).",
 #else
-    "PicoMultiLoader replaces uf2loader: hold BOOTSEL, plug in USB and copy PicoMultiLoader-rp2350.uf2 (an 8 KB boot "
-    "stub) to the drive that appears. Put pml2350-classic.uf2 (this menu) and pml2350.uf2 (the graphical one) in the "
+    "PicoMultiLoader replaces uf2loader: hold BOOTSEL, plug in USB and copy " PML_STUB_NAME " (an 8 KB boot "
+    "stub) to the drive that appears. Put " PML_LOADER_CLASSIC_NAME " (this menu) and " PML_LOADER_GUI_NAME " (the graphical one) in the "
     "root of the SD card: the stub loads the one Setup > Menu style picks, or the other if it is missing.",
     "Without that file the menu can't open; the stub then starts the app, or BOOTSEL if there is none.",
 #endif
@@ -828,7 +828,7 @@ static const char *const HELP_TEXT[] = {
 #if PML_RP2040
     "UF2 files for the RP2040 built to run from flash (the normal Pico SDK build), up to 1788 KB.",
 #else
-    "UF2 files for the RP2350 built to run from flash (the normal Pico SDK build), up to 4088 KB. RP2040 files are refused.",
+    "UF2 files for the RP2350 built to run from flash (the normal Pico SDK build), up to " PML_APP_KB " KB. RP2040 files are refused.",
 #endif
     "RAM-only (no_flash) apps are not supported. The installed app keeps working after a restart.",
 #endif
@@ -1237,7 +1237,7 @@ static void switch_menu(void)
         wf_message("Insert the SD card first.", C_ERR);
 #if PML_MENU_FILES
     } else if (!fileops_exists(UF2_LOADER_GUI)) {
-        wf_message("Copy pml2350.uf2 to the SD card first.", C_ERR);
+        wf_message("Copy " PML_LOADER_GUI_NAME " to the SD card first.", C_ERR);
 #endif
     } else if (!config_set("ui", "")) {
         wf_message("Could not save (SD card?).", C_ERR);

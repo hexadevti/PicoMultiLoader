@@ -33,10 +33,19 @@
 #define APP_OFFSET    0x002000u // the stub's partition; the bootrom maps it to XIP_BASE
 #define RES_SIZE      0x40000u  // the loader's resources (Wi-Fi firmware, web page), at the end
 #define RES_OFFSET    (PICO_FLASH_SIZE_BYTES - RES_SIZE)
+#if PICOMULTILOADER_WIFI
 #define APP_SIZE      (RES_OFFSET - APP_OFFSET)
+#elif PICO_FLASH_SIZE_BYTES >= 16 * 1024 * 1024
+// No Wi-Fi files: the stub's whole partition, which leaves out the last sector (where picotool
+// puts its RP2350-E10 block, 0x10FFFF00; see CMakeLists.txt)
+#define APP_SIZE      (PICO_FLASH_SIZE_BYTES - APP_OFFSET - FLASH_SECTOR_SIZE)
+#else
+#define APP_SIZE      (PICO_FLASH_SIZE_BYTES - APP_OFFSET) // no Wi-Fi files: the stub's whole partition
+#endif
 #define APP_CONFIG_KEY "app"    // file name of the installed app, in the settings file
 #endif
 #define APP_END       (XIP_BASE + APP_SIZE) // end of the app's own address range
+_Static_assert(APP_SIZE / 1024 == PML_APP_KB_NUM, "APP_SIZE and CMakeLists.txt's APP_KB disagree");
 
 #if PICO_RP2040
 // Written after an app is flashed and verified, erased before flashing starts.

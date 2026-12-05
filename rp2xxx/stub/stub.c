@@ -23,14 +23,32 @@
 #include "hardware/structs/watchdog.h"
 #include "board.h"
 
+// Debug build (cmake -DPML_STUB_DEBUG=ON): one letter on UART0 (GP0, 115200) at each step.
+#if PML_STUB_DEBUG
+#include "hardware/uart.h"
+static void dbg(char c)
+{
+    static bool on;
+    if (!on) {
+        uart_init(uart0, 115200);
+        gpio_set_function(0, GPIO_FUNC_UART);
+        on = true;
+    }
+    uart_putc_raw(uart0, c);
+    uart_tx_wait_blocking(uart0);
+}
+#else
+#define dbg(c) ((void)0)
+#endif
+
 #define APP_OFFSET 0x2000u
 #define APP_SIZE   (PICO_FLASH_SIZE_BYTES - APP_OFFSET)
 
 #define BL_MAGIC        0xe98cc638u // uf2loader: scratch[0]; scratch[1] = mode
 #define BL_MODE_DEFAULT 0           // start the app
 
-#define LOADER_GUI     "pml2350.uf2"
-#define LOADER_CLASSIC "pml2350-classic.uf2"
+#define LOADER_GUI     PML_LOADER_GUI_NAME     // from CMakeLists.txt: "pml2350.uf2", "pmllipo2.uf2"...
+#define LOADER_CLASSIC PML_LOADER_CLASSIC_NAME // the same with "-classic"
 #define CONFIG_NAME    "picomultiloader.cfg" // the loader's settings (config.h)
 #define CLASSIC_LINE   "ui=classic"
 #define LOADER_RAM   0x20000000u
@@ -405,10 +423,18 @@ static bool load_file(const char *name)
 // The menu the settings ask for; if that file is missing or bad, the other one
 static bool load_loader(void)
 {
-    if (!sd_init() || !fat_mount()) {
+    if (!sd_init()) {
+        dbg('d');
         return false;
     }
+    dbg('D');
+    if (!fat_mount()) {
+        dbg('m');
+        return false;
+    }
+    dbg('M');
     bool classic = want_classic();
+    dbg(classic ? 'C' : 'G');
     return load_file(classic ? LOADER_CLASSIC : LOADER_GUI) || load_file(classic ? LOADER_GUI : LOADER_CLASSIC);
 }
 
@@ -450,13 +476,18 @@ int main(void)
 {
     uint32_t magic = watchdog_hw->scratch[0], mode = watchdog_hw->scratch[1];
     watchdog_hw->scratch[0] = 0;
+    dbg('S');
     bool menu = magic == BL_MAGIC ? mode != BL_MODE_DEFAULT : menu_key_held(500);
+    dbg(menu ? 'K' : 'k');
     if (!menu) {
         start_app();
+        dbg('A'); // no app
     }
     if (load_loader()) {
+        dbg('J');
         start_loader();
     }
+    dbg('B');
     tidy_up();
     reset_usb_boot(0, 0); // nothing to run: BOOTSEL, so files can be copied over USB
 }

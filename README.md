@@ -1,12 +1,13 @@
 **PicoMultiLoader** is an SD-card firmware loader for the **ClockworkPi PicoCalc**. Copy apps to
 the PicoCalc's microSD card, browse to one on the LCD with the keyboard, and the loader flashes and
-boots it. Hold **Up** (or F1/F5) while resetting to come back. It runs on three boards:
+boots it. Hold **Up** (or F1/F5) while resetting to come back. It runs on four boards:
 
 | Board in the Pico socket | Apps | Wi-Fi web file manager | Source | Build output |
 |---|---|---|---|---|
 | Waveshare ESP32-P4-WIFI6 | `.bin` | yes (through the ESP32-C6) | [esp32p4/](esp32p4/) | flashed over USB |
 | Raspberry Pi Pico / Pico W (RP2040) | `.uf2` | no | [rp2xxx/](rp2xxx/) | `PicoMultiLoader-rp2040.uf2` (or `-classic`), flashed through BOOTSEL |
 | Raspberry Pi Pico 2 W (RP2350) | `.uf2` | yes (CYW43439) | [rp2xxx/](rp2xxx/) | `PicoMultiLoader-rp2350.uf2` (boot stub) flashed through BOOTSEL + `pml2350.uf2` and/or `pml2350-classic.uf2` in the SD root |
+| Pimoroni Pico LiPo 2 (RP2350B, 16 MB) | `.uf2` | no | [rp2xxx/](rp2xxx/) | `PicoMultiLoader-lipo2.uf2` (boot stub) flashed through BOOTSEL + `pmllipo2.uf2` and/or `pmllipo2-classic.uf2` in the SD root |
 
 All three run the same menus, built from [common/pml/](common/pml/): the graphical one (Home,
 Files, control center, terminal, viewers; see [The menu](#the-menu)) and the
@@ -666,6 +667,7 @@ Flash layout:
 |---|---|
 | RP2040 (2 MB) | `0x000000` boot2 (ours, enters the loader) + app, up to `0x1BF000` · `0x1BF000` app record · `0x1C0000` loader (256 KB) |
 | RP2350 (4 MB) | `0x000000` boot stub + partition table (8 KB) · `0x002000` app (3832 KB), started with the bootrom's `chain_image`, which maps it to `0x10000000` · `0x3C0000` Wi-Fi files (256 KB: the CYW43439 firmware and the web page). The loader runs from RAM. |
+| Pico LiPo 2 (16 MB) | `0x000000` boot stub + partition table (8 KB) · `0x002000` app (16372 KB) · `0xFFF000` last 4 KB, kept out of the app partition (picotool's RP2350-E10 block in every RP2350 UF2 is at `0x10FFFF00`). No Wi-Fi, so no Wi-Fi files. |
 
 Apps are normal Pico SDK flash builds linked at `0x10000000`; RAM-only (`no_flash`) UF2s are
 refused.
@@ -673,13 +675,19 @@ refused.
 ### Install
 
 1. Hold **BOOTSEL** on the Pico, plug it into USB, and copy `PicoMultiLoader-rp2040.uf2` (Pico)
-   or `PicoMultiLoader-rp2350.uf2` (Pico 2 W) to the `RPI-RP2` / `RP2350` drive. (The RP2350
+   or `PicoMultiLoader-rp2350.uf2` (Pico 2 W) or `PicoMultiLoader-lipo2.uf2` (Pico LiPo 2) to the
+   `RPI-RP2` / `RP2350` drive. (The RP2350
    file uses the UF2 "absolute" family, so it is written to the start of flash whatever partition
    table is there.)
 2. **RP2350 only:** copy `pml2350.uf2` (and `pml2350-classic.uf2`, if you want to be able to switch
-   to the [classic menu](#the-classic-menu)) to the root of the SD card. Without either one the menu
-   can't open: the stub starts the app, or drops into BOOTSEL if there is none.
+   to the [classic menu](#the-classic-menu)) to the root of the SD card; for the Pico LiPo 2,
+   `pmllipo2.uf2` and `pmllipo2-classic.uf2`. Without either one the menu can't open: the stub
+   starts the app, or drops into BOOTSEL if there is none. Each board loads only its own files (a
+   menu built for one flash size must not run on the other), so one card can hold both sets.
 3. Put the Pico back in the PicoCalc and switch it on: with no app installed, the menu opens.
+   **Pico LiPo 2:** the board has its own power button and stays off when the PicoCalc (or USB)
+   powers it, so after switching the PicoCalc on, press the LiPo 2's power button. Until then the
+   screen stays black. For BOOTSEL, hold BOOT while pressing that power button.
 4. **Pico 2 W only:** the first time Wi-Fi is turned on (F4, or a network scan in Setup), the
    loader copies the Wi-Fi files from `pml2350.uf2` (or `pml2350-classic.uf2`, which carries the same
    ones) into the last 256 KB of flash. That takes a few
@@ -716,9 +724,16 @@ cd rp2xxx
 export PICO_SDK_PATH=/path/to/pico-sdk
 cmake -B build-rp2040 -G Ninja -DPICO_BOARD=pico      # -> build-rp2040/PicoMultiLoader-rp2040.uf2 + PicoMultiLoader-rp2040-classic.uf2
 cmake -B build-rp2350 -G Ninja -DPICO_BOARD=pico2_w   # -> build-rp2350/PicoMultiLoader-rp2350.uf2 + pml2350.uf2 + pml2350-classic.uf2
+cmake -B build-lipo2 -G Ninja -DPICO_BOARD=pimoroni_pico_lipo2_rp2350
+                                                      # -> build-lipo2/PicoMultiLoader-lipo2.uf2 + pmllipo2.uf2 + pmllipo2-classic.uf2
 cmake --build build-rp2040
 cmake --build build-rp2350
+cmake --build build-lipo2
 ```
+
+The Pico SDK has no header for the Pico LiPo 2; [rp2xxx/boards/](rp2xxx/boards/) has one. The
+build takes the flash size from the board header and sizes the partition table, the app area and
+the help text from it.
 
 If the SDK builds its own `picotool` and that crashes (it happens with very new host compilers),
 point the build at a working one with `-DPICOTOOL_EXE=/path/to/picotool`.

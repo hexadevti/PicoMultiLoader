@@ -90,8 +90,8 @@ bool uf2_res_ready(void);
 bool uf2_res_install(uf2_progress_cb_t progress, char *err, size_t err_len);
 
 /** The two menus the RP2350 boot stub can load from the SD card (the "ui" setting picks one). */
-#define UF2_LOADER_GUI     "/pml2350.uf2"
-#define UF2_LOADER_CLASSIC "/pml2350-classic.uf2"
+#define UF2_LOADER_GUI     "/" PML_LOADER_GUI_NAME     // "/pml2350.uf2" (Pico 2 W), "/pmllipo2.uf2"...
+#define UF2_LOADER_CLASSIC "/" PML_LOADER_CLASSIC_NAME // the same with "-classic"
 
 /** Restart, so the boot stub loads the menu again (the one the "ui" setting picks). */
 void uf2_restart_menu(void) __attribute__((noreturn));

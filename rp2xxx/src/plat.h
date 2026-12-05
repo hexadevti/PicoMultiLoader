@@ -31,8 +31,13 @@
 #define PML_MENU_FILES PML_RP2350
 
 // Help text about the USB ports
+#ifdef PIMORONI_PICO_LIPO2_RP2350
+#define PML_USB_HELP    "Needs a cable on the Pico LiPo 2's own USB-C port; the PicoCalc's USB-C port is serial only."
+#define PML_USB_WAIT    "Connect the Pico LiPo 2's own USB-C port to the PC. The PicoCalc's USB-C port is serial only."
+#else
 #define PML_USB_HELP    "Needs a cable on the Pico's micro-USB port; the PicoCalc's USB-C port is serial only."
 #define PML_USB_WAIT    "Connect the Pico's micro-USB port to the PC. The PicoCalc's USB-C port is serial only."
+#endif
 #define PML_SERIAL_PORT "PicoCalc's USB-C port"
 
 /** Free and total heap in bytes. */

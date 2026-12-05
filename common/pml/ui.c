@@ -1175,7 +1175,7 @@ static void draw_res(void)
 
 static void draw_progress(size_t done, size_t total);
 
-// Copies the Wi-Fi files from pml2350.uf2 into flash. On failure, shows the error screen.
+// Copies the Wi-Fi files from the loader file (pml2350.uf2) into flash. On failure, shows the error screen.
 static bool res_install(void)
 {
     char err[80];
@@ -1207,7 +1207,7 @@ static bool res_ensure(bool for_scan)
         s_screen = SCREEN_RES;
         return false;
     default:
-        snprintf(s_error, sizeof(s_error), "This pml2350.uf2 was built without the Wi-Fi files. "
+        snprintf(s_error, sizeof(s_error), "This " PML_LOADER_GUI_NAME " was built without the Wi-Fi files. "
                  "Copy a release build to the SD card.");
         strlcpy(s_sel_name, "(Wi-Fi files)", sizeof(s_sel_name));
         s_screen = SCREEN_ERROR;
@@ -1374,7 +1374,7 @@ static const char *const HELP_TEXT[] = {
     "Copy or Cut, go to another folder, then Paste. Pasting a copy where the name is taken adds a number, e.g. app (2)" PML_APP_EXT ".",
     "Deleting a folder deletes everything in it.",
 #if PML_MENU_FILES
-    "pml2350.uf2 and pml2350-classic.uf2 in the root (the menus) can't be deleted or moved from here.",
+    PML_LOADER_GUI_NAME " and " PML_LOADER_CLASSIC_NAME " in the root (the menus) can't be deleted or moved from here.",
 #endif
     "",
     "#Installing the loader",
@@ -1386,8 +1386,8 @@ static const char *const HELP_TEXT[] = {
     "PicoMultiLoader-rp2040.uf2 to the drive that appears. PicoMultiLoader-rp2040-classic.uf2 is the classic menu "
     "(the file list of earlier versions) instead.",
 #else
-    "PicoMultiLoader replaces uf2loader: hold BOOTSEL, plug in USB and copy PicoMultiLoader-rp2350.uf2 (an 8 KB boot "
-    "stub) to the drive that appears. Put pml2350.uf2 (this menu) and pml2350-classic.uf2 (the classic one) in the "
+    "PicoMultiLoader replaces uf2loader: hold BOOTSEL, plug in USB and copy " PML_STUB_NAME " (an 8 KB boot "
+    "stub) to the drive that appears. Put " PML_LOADER_GUI_NAME " (this menu) and " PML_LOADER_CLASSIC_NAME " (the classic one) in the "
     "root of the SD card: the stub loads the one Menu style picks, or the other if it is missing.",
     "Without that file the menu can't open; the stub then starts the app, or BOOTSEL if there is none.",
 #endif
@@ -1410,7 +1410,7 @@ static const char *const HELP_TEXT[] = {
 #if PML_RP2040
     "UF2 files for the RP2040 built to run from flash (the normal Pico SDK build), up to 1788 KB.",
 #else
-    "UF2 files for the RP2350 built to run from flash (the normal Pico SDK build), up to 4088 KB. RP2040 files are refused.",
+    "UF2 files for the RP2350 built to run from flash (the normal Pico SDK build), up to " PML_APP_KB " KB. RP2040 files are refused.",
 #endif
     "RAM-only (no_flash) apps are not supported. The installed app keeps working after a restart.",
 #endif
@@ -1425,7 +1425,7 @@ static const char *const HELP_TEXT[] = {
     "10 minutes later the backlight goes off. Any key wakes it up, and does nothing else. Until the time is known it "
     "shows how long the loader has been on.",
 #if PML_MENU_FILES
-    "Menu style: Enter switches to the classic menu (the file list of earlier versions, pml2350-classic.uf2) and "
+    "Menu style: Enter switches to the classic menu (the file list of earlier versions, " PML_LOADER_CLASSIC_NAME ") and "
     "restarts. Its Setup switches back.",
 #elif PML_MENU_SWITCH
     "Menu style: Enter switches to the classic menu (the file list of earlier versions) and restarts. Its Setup "
@@ -3622,7 +3622,7 @@ static void switch_menu(void)
         toast("Insert the SD card first");
 #if PML_MENU_FILES
     } else if (!fileops_exists(UF2_LOADER_CLASSIC)) {
-        toast("Copy pml2350-classic.uf2 to the card");
+        toast("Copy " PML_LOADER_CLASSIC_NAME " to the card");
 #endif
     } else if (!config_set("ui", "classic")) {
         toast("Could not save (SD card?)");

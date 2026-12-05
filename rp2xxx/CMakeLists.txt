@@ -2,6 +2,8 @@
 #
 #   cmake -B build-rp2040 -G Ninja -DPICO_BOARD=pico     # -> PicoMultiLoader-rp2040.uf2 (no Wi-Fi)
 #   cmake -B build-rp2350 -G Ninja -DPICO_BOARD=pico2_w  # -> PicoMultiLoader-rp2350.uf2 (Wi-Fi web file manager)
+#   cmake -B build-lipo2 -G Ninja -DPICO_BOARD=pimoroni_pico_lipo2_rp2350
+#                                    # -> PicoMultiLoader-lipo2.uf2 + pmllipo2.uf2 (16 MB, no Wi-Fi; boards/)
 #   Each also builds the classic menu (ui_classic.c): PicoMultiLoader-rp2040-classic.uf2 / pml2350-classic.uf2.
 #   cmake --build build-rp2350
 #
@@ -29,6 +31,9 @@ endif()
 # Only affects the .dis listings; some picotool builds crash in coprodis on Windows.
 set(PICO_NO_COPRO_DIS 1)
 
+# Board headers the SDK doesn't have (the Pimoroni Pico LiPo 2)
+list(APPEND PICO_BOARD_HEADER_DIRS ${CMAKE_CURRENT_LIST_DIR}/boards)
+
 include(pico_sdk_import.cmake)
 
 project(picomultiloader C CXX ASM)
@@ -46,16 +51,48 @@ pico_sdk_init()
 # Two loaders from the same drivers: the graphical one (ui.c: Home, Files, the control center...)
 # and the classic file list of earlier versions (ui_classic.c). On the RP2350 the boot stub loads
 # one or the other (the "ui" setting, see stub/stub.c); on the RP2040, flash the one you want.
+# RP2350: the boot stub (STUB_NAME.uf2, through BOOTSEL) loads the menu (LOADER_NAME.uf2) from the
+# SD card. Each board's files have their own names: a loader built for one flash size must not run
+# on a board with another (it would flash apps past the end of the chip, or into them), and one
+# card can then serve both a Pico 2 W and a Pico LiPo 2.
 if (PICO_PLATFORM MATCHES "rp2040")
     set(LOADER_NAME PicoMultiLoader-rp2040)
+    set(APP_KB 1788)  # 0 to the app record at 0x1BF000 (src/uf2_image.c)
+elseif (PICO_BOARD STREQUAL "pimoroni_pico_lipo2_rp2350")
+    set(LOADER_NAME pmllipo2)
+    set(STUB_NAME PicoMultiLoader-lipo2)
 else()
     set(LOADER_NAME pml2350)
+    set(STUB_NAME PicoMultiLoader-rp2350)
 endif()
 set(LOADER_CLASSIC ${LOADER_NAME}-classic)
 
 set(LOADER_WIFI 0)
 if (PICO_CYW43_SUPPORTED AND NOT PICO_PLATFORM MATCHES "rp2040")
     set(LOADER_WIFI 1)
+endif()
+
+if (NOT PICO_PLATFORM MATCHES "rp2040")
+    # The flash size from the board header ("pico_cmake_set_default PICO_FLASH_SIZE_BYTES").
+    # Apps get from 8 KB to the end of flash, less the Wi-Fi files' 256 KB on boards with Wi-Fi.
+    if (NOT DEFINED PICO_FLASH_SIZE_BYTES)
+        message(FATAL_ERROR "The board header for ${PICO_BOARD} doesn't give PICO_FLASH_SIZE_BYTES")
+    endif()
+    math(EXPR FLASH_BYTES "${PICO_FLASH_SIZE_BYTES}")
+    math(EXPR RES_BASE "0x10000000 + ${FLASH_BYTES} - 0x40000" OUTPUT_FORMAT HEXADECIMAL)
+    # The stub's app partition. On 16 MB the last 4 KB stays out of it: picotool's RP2350-E10
+    # block (--abs-block, every RP2350 UF2) is at 0x10FFFF00 and must not be in a partition.
+    if (FLASH_BYTES GREATER_EQUAL 16777216)
+        math(EXPR PT_APP_KB "${FLASH_BYTES} / 1024 - 8 - 4")
+    else()
+        math(EXPR PT_APP_KB "${FLASH_BYTES} / 1024 - 8")
+    endif()
+    if (LOADER_WIFI)
+        math(EXPR APP_KB "${PT_APP_KB} - 256")
+    else()
+        set(APP_KB ${PT_APP_KB})
+    endif()
+    message(STATUS "PicoMultiLoader: ${PICO_BOARD}, ${FLASH_BYTES} bytes of flash, apps up to ${APP_KB} KB, menu ${LOADER_NAME}.uf2")
 endif()
 
 if (LOADER_WIFI)
@@ -92,7 +129,7 @@ else()
     # Resources in flash: the Wi-Fi firmware and the web page are linked into the last 256 KB of
     # flash instead of RAM. The section isn't loaded (INFO); add_res.py appends it to the .uf2 as
     # blocks the stub skips, and the loader copies them into flash (uf2_image.c).
-    set(RES_BASE 0x103C0000) # the last 256 KB of the Pico 2 W's 4 MB
+    # RES_BASE (above) is the last 256 KB of flash; boards without Wi-Fi don't use it.
     file(READ ${PICO_SDK_PATH}/src/rp2_common/pico_crt0/rp2350/memmap_no_flash.ld memmap)
     string(REPLACE "SCRATCH_Y(rwx) : ORIGIN = 0x20081000, LENGTH = 4k"
         "SCRATCH_Y(rwx) : ORIGIN = 0x20081000, LENGTH = 4k\n    PMLRES(r) : ORIGIN = ${RES_BASE}, LENGTH = 256k"
@@ -147,6 +184,11 @@ foreach(LOADER ${LOADER_NAME} ${LOADER_CLASSIC})
         PICOMULTILOADER_WIFI=${LOADER_WIFI}
         PML_UI_CLASSIC=${UI_CLASSIC}
         PML_LOADER_FILE="/${LOADER}.uf2"
+        PML_LOADER_GUI_NAME="${LOADER_NAME}.uf2"
+        PML_LOADER_CLASSIC_NAME="${LOADER_CLASSIC}.uf2"
+        PML_STUB_NAME="${STUB_NAME}.uf2"
+        PML_APP_KB="${APP_KB}"       # the most an app can have, for the help text
+        PML_APP_KB_NUM=${APP_KB}
         PICO_STDIO_UART=1
         PICO_PRINTF_SUPPORT_FLOAT=0
         PICO_PRINTF_SUPPORT_EXPONENTIAL=0
@@ -197,8 +239,9 @@ foreach(LOADER ${LOADER_NAME} ${LOADER_CLASSIC})
     pico_enable_stdio_usb(${LOADER} 0)
     target_link_options(${LOADER} PRIVATE -Wl,--print-memory-usage)
     pico_add_extra_outputs(${LOADER})
-    if (NOT PICO_PLATFORM MATCHES "rp2040")
-        # after pico_add_extra_outputs' own POST_BUILD steps, which write the .uf2
+    if (LOADER_WIFI AND NOT PICO_PLATFORM MATCHES "rp2040")
+        # The Wi-Fi files (no Wi-Fi, nothing to carry: the section is only its empty header).
+        # After pico_add_extra_outputs' own POST_BUILD steps, which write the .uf2
         set(RES_BIN ${CMAKE_CURRENT_BINARY_DIR}/${LOADER}_res.bin)
         add_custom_command(TARGET ${LOADER} POST_BUILD
             COMMAND ${CMAKE_OBJCOPY} --dump-section .pml_res=${RES_BIN} $<TARGET_FILE:${LOADER}>
@@ -212,12 +255,18 @@ endforeach()
 if (NOT PICO_PLATFORM MATCHES "rp2040")
     # Boot stub: the first 8 KB of flash. Its RAM is the scratch banks, so it can load the loader
     # into main RAM.
-    set(STUB_NAME PicoMultiLoader-rp2350)
     add_executable(${STUB_NAME} stub/stub.c)
     target_include_directories(${STUB_NAME} PRIVATE src)
-    target_compile_definitions(${STUB_NAME} PRIVATE PICO_NO_BINARY_INFO=1)
+    target_compile_definitions(${STUB_NAME} PRIVATE PICO_NO_BINARY_INFO=1
+        PML_LOADER_GUI_NAME="${LOADER_NAME}.uf2"
+        PML_LOADER_CLASSIC_NAME="${LOADER_CLASSIC}.uf2")
     target_compile_options(${STUB_NAME} PRIVATE -Wall -Os)
     target_link_libraries(${STUB_NAME} pico_stdlib hardware_i2c hardware_spi)
+    option(PML_STUB_DEBUG "Boot stub: a letter on UART0 at each step" OFF)
+    if (PML_STUB_DEBUG)
+        target_compile_definitions(${STUB_NAME} PRIVATE PML_STUB_DEBUG=1)
+        target_link_libraries(${STUB_NAME} hardware_uart)
+    endif()
     pico_minimize_runtime(${STUB_NAME})
     pico_enable_stdio_uart(${STUB_NAME} 0)
     pico_enable_stdio_usb(${STUB_NAME} 0)
@@ -233,8 +282,14 @@ if (NOT PICO_PLATFORM MATCHES "rp2040")
     endif()
     file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/memmap_stub.ld "${memmap}")
     pico_set_linker_script(${STUB_NAME} ${CMAKE_CURRENT_BINARY_DIR}/memmap_stub.ld)
-    # Partition table: apps from 8 KB to the end of flash, like uf2loader
-    pico_embed_pt_in_binary(${STUB_NAME} ${CMAKE_CURRENT_LIST_DIR}/stub/pt.json)
+    # Partition table: apps from 8 KB to the end of flash, like uf2loader (stub/pt.json is for 4 MB)
+    file(READ ${CMAKE_CURRENT_LIST_DIR}/stub/pt.json pt)
+    string(REPLACE "\"4088K\"" "\"${PT_APP_KB}K\"" pt "${pt}")
+    if (NOT pt MATCHES "\"${PT_APP_KB}K\"")
+        message(FATAL_ERROR "Could not set the app partition's size in stub/pt.json")
+    endif()
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/pt.json "${pt}")
+    pico_embed_pt_in_binary(${STUB_NAME} ${CMAKE_CURRENT_BINARY_DIR}/pt.json)
     # "absolute": BOOTSEL writes it to the start of flash whatever partition table is there
     pico_set_uf2_family(${STUB_NAME} absolute)
     target_link_options(${STUB_NAME} PRIVATE -Wl,--print-memory-usage)
@@ -256,6 +311,7 @@ if (NOT PICO_PLATFORM MATCHES "rp2040")
     add_custom_command(OUTPUT ${TWIN_BIN}
         COMMAND ${RISCV_GCC} -march=rv32imac_zicsr -mabi=ilp32 -Os -Wall -Werror -ffreestanding
             -nostdlib -nostartfiles -fno-pic -mno-relax -T ${CMAKE_CURRENT_LIST_DIR}/stub/stub_riscv.ld
+            -DFLASH_SIZE=${FLASH_BYTES}u
             -Wl,--defsym=TWIN_BASE=${TWIN_BASE} -Wl,--gc-sections -Wl,-e,twin_main
             -o ${TWIN_ELF} ${CMAKE_CURRENT_LIST_DIR}/stub/stub_riscv.c
         COMMAND ${RISCV_OBJCOPY} -O binary -j .text ${TWIN_ELF} ${TWIN_BIN}
