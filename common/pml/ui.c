@@ -25,6 +25,10 @@
 #include "webserver.h"
 #endif
 
+#ifndef PML_VERSION // set by the build from VERSION at the top of the repository
+#define PML_VERSION "dev"
+#endif
+
 // ---- layout -----------------------------------------------------------------------------------
 // The colours are palette roles (look.h); the theme fills them in.
 #define MARGIN    8
@@ -368,7 +372,7 @@ static void draw_bar(void)
     lcd_fill_rect(0, 0, LCD_W, LCD_H, C_BG);
     lcd_fill_rect(0, 0, LCD_W, BAR_H, C_PANEL);
     lcd_hline(0, BAR_H, LCD_W, C_LINE);
-    lcd_text(6, 3, "PicoMultiLoader", C_FG, FONT_SMALL);
+    lcd_text(6, 3, "PML " PML_VERSION, C_FG, FONT_SMALL);
     draw_bar_clock();
 
     int x = LCD_W - 6; // right edge of the next item, filled right to left
@@ -1312,7 +1316,9 @@ static const char *const HELP_TEXT[] = {
 #endif
     "",
     "#Home",
-    "The apps on the card: each folder in the root with an app.ini or a " PML_APP_EXT " in it, and each " PML_APP_EXT " in the root.",
+    "The apps on the card: each " PML_APP_EXT " in the root, and each folder in the root with an app.ini, or with a " PML_APP_EXT " in it or in a folder below it.",
+    "A folder with an app.ini runs its app. Any other folder opens, even with one file in it: pick the file there.",
+    "Caps Lock: icons or a detailed list, on every tab. A long name scrolls when selected.",
     "Arrows, PgUp/PgDn, Home/End: move. Tab: next tab (Favourites, Recent, All, Tools). It opens on the app run last.",
     "Type to search all the apps; Backspace deletes, Esc clears.",
 #if PML_BUILTIN_APPS
@@ -2739,6 +2745,16 @@ enum { TAB_FAVS, TAB_RECENT, TAB_ALL, TAB_TOOLS, TABS };
 #define FILTER_MAX 16
 #define RUN_KEY    "run_path" // "size.date.time|path" of the .uf2 flashed last, to know it is installed
 
+#define GRID_LABEL 12                 // characters of a name under an icon
+#define LV_ROW     18                 // the details view (Caps Lock): one item per row
+#define LV_ROWS    ((FOOTER_Y - 4 - GRID_Y) / LV_ROW)
+#define LV_ICON_X  (MARGIN + 7)       // the 12x12 mini icon, after the favourite star
+#define LV_NAME_X  (MARGIN + 28)      // left of it: the star, the mini icon and the installed dot
+#define LV_KIND_W  60                 // right: "Folder", "App", "Tool" or the file's size
+#define LV_COLS    ((LCD_W - LV_NAME_X - LV_KIND_W - MARGIN) / 7)
+#define MQ_PAUSE_US 1200000           // a long name of the selected item scrolls: rest at each end
+#define MQ_STEP_US  250000            // then a character at a time
+
 #define HOME_BACK  0xFF               // in s_shown: the Back tile of a folder
 #define HOME_TOOL  0xF0               // in s_shown: HOME_TOOL + TOOL_..., a tile on the Tools tab
 
@@ -2776,6 +2792,9 @@ static int s_running = -1;            // the installed app, -1 = none of these
 static char s_filter[FILTER_MAX + 1]; // typed: search all the apps
 static int s_info_for = -1;           // the app s_app_info is about
 static app_info_t s_app_info;
+static bool s_list_view;              // Caps Lock: the details view instead of the icons ("home_view")
+static int s_mq_sel = -1, s_mq_item = -1, s_mq_off; // the scrolled name: its place, item and offset
+static uint64_t s_mq_next;
 
 // The file's size and time with its path: it is the installed app while this matches.
 static bool run_stamp(const char *path, char *out, size_t len)
@@ -3109,6 +3128,191 @@ static void retry_card(void)
     reload_base();
 }
 
+// The name shown for an item of s_shown
+static const char *home_label(int item)
+{
+    return item == HOME_BACK ? "Back" : item >= HOME_TOOL ? TOOL_NAMES[item - HOME_TOOL] : apps_str(&s_apps, s_apps.list[item].title);
+}
+
+// `s` in `cols` characters: cut with "..", or for the selected item, the part the scrolling has reached.
+static void label_text(char *out, const char *s, int cols, bool sel)
+{
+    int over = (int)strlen(s) - cols;
+    if (!sel || over <= 0) {
+        fit(out, s, cols);
+        return;
+    }
+    memcpy(out, s + (s_mq_off < over ? s_mq_off : over), cols);
+    out[cols] = '\0';
+}
+
+// The item's name, background first: also what home_tick() redraws. Sets the rows it covers.
+static void draw_home_label(int i, int *y_out, int *h_out)
+{
+    char label[LV_COLS + 1];
+    bool sel = i == s_hsel;
+    const char *name = home_label(s_shown[i]);
+    if (s_list_view) {
+        int y = GRID_Y + (i - s_htop) * LV_ROW;
+        lcd_fill_rect(LV_NAME_X, y + 2, 7 * LV_COLS, 13, sel ? C_FIELD : C_BG);
+        label_text(label, name, LV_COLS, sel);
+        lcd_text(LV_NAME_X, y + 2, label, sel ? C_BRIGHT : C_FG, FONT_LARGE);
+        *y_out = y + 2;
+        *h_out = 13;
+    } else {
+        int k = i - s_htop * GRID_COLS;
+        int cx = k % GRID_COLS * CELL_W, cy = GRID_Y + k / GRID_COLS * CELL_H;
+        lcd_fill_rect(cx + 4, cy + 41, CELL_W - 8, 10, sel ? C_FIELD : C_BG);
+        label_text(label, name, GRID_LABEL, sel);
+        lcd_text(cx + (CELL_W - 6 * (int)strlen(label)) / 2, cy + 41, label, sel ? C_BRIGHT : C_FG, FONT_SMALL);
+        *y_out = cy + 41;
+        *h_out = 10;
+    }
+}
+
+static void draw_home_grid(void)
+{
+    int row = s_hsel / GRID_COLS, y, h;
+    if (row < s_htop) {
+        s_htop = row;
+    } else if (row >= s_htop + GRID_ROWS) {
+        s_htop = row - GRID_ROWS + 1;
+    }
+    for (int k = 0; k < GRID_COLS * GRID_ROWS && s_htop * GRID_COLS + k < s_shown_n; k++) {
+        int i = s_htop * GRID_COLS + k, idx = s_shown[i];
+        int cx = k % GRID_COLS * CELL_W, cy = GRID_Y + k / GRID_COLS * CELL_H;
+        if (i == s_hsel) {
+            lcd_fill_rect(cx + 3, cy, CELL_W - 6, CELL_H - 2, C_FIELD);
+            look_march(cx + 3, cy, CELL_W - 6, CELL_H - 2);
+        }
+        if (idx == HOME_BACK) {
+            draw_back_icon(cx + (CELL_W - 32) / 2, cy + 5);
+        } else if (idx >= HOME_TOOL) {
+            draw_tool_icon(idx - HOME_TOOL, cx + (CELL_W - 32) / 2, cy + 5);
+        } else {
+            const app_t *e = &s_apps.list[idx];
+            apps_draw_icon(&s_apps, e, cx + (CELL_W - 32) / 2, cy + 5);
+            if (e->flags & APP_FAV) {
+                lcd_text(cx + CELL_W - 15, cy + 3, "*", C_WARN, FONT_SMALL);
+            }
+            if (idx == s_running) {
+                lcd_fill_rect(cx + 10, cy + 6, 4, 4, C_OK);
+            }
+        }
+        draw_home_label(i, &y, &h);
+    }
+    int rows = (s_shown_n + GRID_COLS - 1) / GRID_COLS;
+    if (rows > GRID_ROWS) { // scroll bar
+        int track = GRID_ROWS * CELL_H - 2, bar = track * GRID_ROWS / rows;
+        lcd_fill_rect(LCD_W - 3, GRID_Y + (track - bar) * s_htop / (rows - GRID_ROWS), 2, bar, C_DIM);
+    }
+}
+
+// The details view's 12x12 icon for an item: Back, a tool, a plain folder, an app (app.ini) or an app file.
+static void draw_mini_icon(int idx, int x, int y, lcd_color_t bg)
+{
+    if (idx == HOME_BACK) { // an arrow pointing up
+        for (int r = 0; r < 5; r++) {
+            lcd_fill_rect(x + 5 - r, y + 1 + r, 2 + 2 * r, 1, C_DIM);
+        }
+        lcd_fill_rect(x + 4, y + 6, 4, 5, C_DIM);
+        return;
+    }
+    if (idx >= HOME_TOOL) { // a cog
+        lcd_fill_rect(x + 4, y, 4, 12, C_DIM);
+        lcd_fill_rect(x, y + 4, 12, 4, C_DIM);
+        lcd_fill_rect(x + 2, y + 2, 8, 8, C_DIM);
+        lcd_fill_rect(x + 4, y + 4, 4, 4, bg);
+        return;
+    }
+    const app_t *e = &s_apps.list[idx];
+    if ((e->flags & APP_DIR) && !(e->flags & APP_INI)) { // a folder, as on the grid
+        lcd_fill_rect(x, y + 1, 5, 2, C_ACCENT);
+        lcd_fill_rect(x, y + 3, 12, 8, C_ACCDK);
+        look_frame(x, y + 3, 12, 8, C_ACCENT);
+    } else if (e->flags & APP_DIR) { // an app: a window
+        lcd_fill_rect(x, y + 1, 12, 10, C_PANEL);
+        look_frame(x, y + 1, 12, 10, C_LINE);
+        lcd_fill_rect(x + 1, y + 2, 10, 3, C_ACCENT);
+    } else { // an app file: a chip
+        lcd_fill_rect(x + 2, y + 1, 8, 10, C_ACC2);
+        lcd_fill_rect(x + 5, y + 1, 2, 1, bg);
+        for (int p = 0; p < 3; p++) {
+            lcd_fill_rect(x, y + 2 + 3 * p, 2, 1, C_DIM);
+            lcd_fill_rect(x + 10, y + 2 + 3 * p, 2, 1, C_DIM);
+        }
+    }
+}
+
+// The details view: a row per item, its name and what it is.
+static void draw_home_list(void)
+{
+    int y, h;
+    if (s_hsel < s_htop) {
+        s_htop = s_hsel;
+    } else if (s_hsel >= s_htop + LV_ROWS) {
+        s_htop = s_hsel - LV_ROWS + 1;
+    }
+    for (int r = 0; r < LV_ROWS && s_htop + r < s_shown_n; r++) {
+        int i = s_htop + r, idx = s_shown[i], ry = GRID_Y + r * LV_ROW;
+        if (i == s_hsel) {
+            lcd_fill_rect(MARGIN - 4, ry, LCD_W - 2 * (MARGIN - 4) - 2, LV_ROW - 1, C_FIELD);
+            look_march(MARGIN - 4, ry, LCD_W - 2 * (MARGIN - 4) - 2, LV_ROW - 1);
+        }
+        char kind[16] = "";
+        draw_mini_icon(idx, LV_ICON_X, ry + 3, i == s_hsel ? C_FIELD : C_BG);
+        if (idx == HOME_BACK) {
+            strlcpy(kind, "..", sizeof(kind));
+        } else if (idx >= HOME_TOOL) {
+            strlcpy(kind, "Tool", sizeof(kind));
+        } else {
+            const app_t *e = &s_apps.list[idx];
+            if (e->flags & APP_FAV) {
+                lcd_text(MARGIN, ry + 4, "*", C_WARN, FONT_SMALL);
+            }
+            if (idx == s_running) {
+                lcd_fill_rect(LV_ICON_X + 14, ry + 7, 4, 4, C_OK);
+            }
+            if (e->flags & APP_INI) {
+                strlcpy(kind, "App", sizeof(kind));
+            } else if (e->flags & APP_DIR) {
+                strlcpy(kind, "Folder", sizeof(kind));
+            } else {
+                format_size(kind, sizeof(kind), e->size);
+            }
+        }
+        lcd_text(LCD_W - MARGIN - 4 - 6 * (int)strlen(kind), ry + 4, kind, C_DIM, FONT_SMALL);
+        draw_home_label(i, &y, &h);
+    }
+    if (s_shown_n > LV_ROWS) { // scroll bar
+        int track = LV_ROWS * LV_ROW - 2, bar = track * LV_ROWS / s_shown_n;
+        lcd_fill_rect(LCD_W - 3, GRID_Y + (track - bar) * s_htop / (s_shown_n - LV_ROWS), 2, bar, C_DIM);
+    }
+}
+
+// From ui_tick(): scroll the selected item's name if it is too long to show whole.
+static void home_tick(void)
+{
+    if (s_toast[0] || !s_sd_ok || s_hsel >= s_shown_n || s_hsel != s_mq_sel) {
+        return;
+    }
+    int over = (int)strlen(home_label(s_shown[s_hsel])) - (s_list_view ? LV_COLS : GRID_LABEL);
+    uint64_t now = time_us_64();
+    if (over <= 0 || now < s_mq_next) {
+        return;
+    }
+    if (s_mq_off >= over) { // the end has been shown: back to the start
+        s_mq_off = 0;
+        s_mq_next = now + MQ_PAUSE_US;
+    } else {
+        s_mq_off++;
+        s_mq_next = now + (s_mq_off == over ? MQ_PAUSE_US : MQ_STEP_US);
+    }
+    int y, h;
+    draw_home_label(s_hsel, &y, &h);
+    lcd_flush_rows(y, h);
+}
+
 static void draw_home(void)
 {
     draw_bar();
@@ -3150,52 +3354,22 @@ static void draw_home(void)
                  C_DIM, FONT_LARGE);
         draw_wrapped(LIST_Y + 4 * ROW_H,
                      s_tab == TAB_FAVS  ? "F2 adds the selected app, or a file or folder in Files (F3)."
-                     : s_tab == TAB_ALL ? "Put " PML_APP_EXT " files, or folders with one in, in the root of the card."
+                     : s_tab == TAB_ALL ? "Put " PML_APP_EXT " files, or folders with them in, in the root of the card."
                                         : "",
                      C_DIM);
     }
 
-    int row = s_hsel / GRID_COLS;
-    if (row < s_htop) {
-        s_htop = row;
-    } else if (row >= s_htop + GRID_ROWS) {
-        s_htop = row - GRID_ROWS + 1;
+    int item = s_hsel < s_shown_n ? s_shown[s_hsel] : -1;
+    if (s_hsel != s_mq_sel || item != s_mq_item) { // another item selected: its name from the start
+        s_mq_sel = s_hsel;
+        s_mq_item = item;
+        s_mq_off = 0;
+        s_mq_next = time_us_64() + MQ_PAUSE_US;
     }
-    for (int k = 0; k < GRID_COLS * GRID_ROWS && s_htop * GRID_COLS + k < s_shown_n; k++) {
-        int i = s_htop * GRID_COLS + k, idx = s_shown[i];
-        int cx = k % GRID_COLS * CELL_W, cy = GRID_Y + k / GRID_COLS * CELL_H;
-        bool sel = i == s_hsel;
-        if (sel) {
-            lcd_fill_rect(cx + 3, cy, CELL_W - 6, CELL_H - 2, C_FIELD);
-            look_march(cx + 3, cy, CELL_W - 6, CELL_H - 2);
-        }
-        if (idx == HOME_BACK) {
-            draw_back_icon(cx + (CELL_W - 32) / 2, cy + 5);
-            lcd_text(cx + (CELL_W - 6 * 4) / 2, cy + 41, "Back", sel ? C_BRIGHT : C_FG, FONT_SMALL);
-            continue;
-        }
-        if (idx >= HOME_TOOL) {
-            const char *name = TOOL_NAMES[idx - HOME_TOOL];
-            draw_tool_icon(idx - HOME_TOOL, cx + (CELL_W - 32) / 2, cy + 5);
-            lcd_text(cx + (CELL_W - 6 * (int)strlen(name)) / 2, cy + 41, name, sel ? C_BRIGHT : C_FG, FONT_SMALL);
-            continue;
-        }
-        const app_t *e = &s_apps.list[idx];
-        apps_draw_icon(&s_apps, e, cx + (CELL_W - 32) / 2, cy + 5);
-        if (e->flags & APP_FAV) {
-            lcd_text(cx + CELL_W - 15, cy + 3, "*", C_WARN, FONT_SMALL);
-        }
-        if (idx == s_running) {
-            lcd_fill_rect(cx + 10, cy + 6, 4, 4, C_OK);
-        }
-        char label[13];
-        fit(label, apps_str(&s_apps, e->title), 12);
-        lcd_text(cx + (CELL_W - 6 * (int)strlen(label)) / 2, cy + 41, label, sel ? C_BRIGHT : C_FG, FONT_SMALL);
-    }
-    int rows = (s_shown_n + GRID_COLS - 1) / GRID_COLS;
-    if (rows > GRID_ROWS) { // scroll bar
-        int track = GRID_ROWS * CELL_H - 2, h = track * GRID_ROWS / rows;
-        lcd_fill_rect(LCD_W - 3, GRID_Y + (track - h) * s_htop / (rows - GRID_ROWS), 2, h, C_DIM);
+    if (s_list_view) {
+        draw_home_list();
+    } else {
+        draw_home_grid();
     }
 
     int idx = home_index();
@@ -4721,7 +4895,33 @@ static bool home_key(int key)
     int n = s_shown_n;
     bool had_note = s_note[0];
     s_note[0] = '\0';
+    if (s_list_view) { // the details view: one item per row
+        switch (key) {
+        case KEY_LEFT:
+        case KEY_UP:
+            s_hsel -= s_hsel > 0;
+            return true;
+        case KEY_RIGHT:
+        case KEY_DOWN:
+            s_hsel += s_hsel + 1 < n;
+            return true;
+        case KEY_PAGE_UP:
+            s_hsel = s_hsel > LV_ROWS ? s_hsel - LV_ROWS : 0;
+            return true;
+        case KEY_PAGE_DOWN:
+            s_hsel = s_hsel + LV_ROWS < n ? s_hsel + LV_ROWS : (n ? n - 1 : 0);
+            return true;
+        default:
+            break;
+        }
+    }
     switch (key) {
+    case KEY_CAPS_LOCK: // icons <-> details, on every tab
+        s_list_view = !s_list_view;
+        save_setting("home_view", s_list_view ? "list" : "icons");
+        s_htop = 0;
+        s_mq_sel = -1;
+        return true;
     case KEY_LEFT:
         s_hsel -= s_hsel > 0;
         return true;
@@ -4877,6 +5077,9 @@ void ui_tick(void)
     idle_tick();
     if (!s_idle && s_screen == SCREEN_BROWSE) {
         browse_tick();
+    }
+    if (!s_idle && s_screen == SCREEN_HOME) {
+        home_tick();
     }
     if (!s_idle) {
         look_tick();
@@ -5336,7 +5539,7 @@ void ui_set_battery(int percent, bool charging)
 }
 
 // ---- boot screen ------------------------------------------------------------------------------
-#define BOOT_LINES (4 + PICOMULTILOADER_WIFI + PML_RES)
+#define BOOT_LINES (5 + PICOMULTILOADER_WIFI + PML_RES)
 #define BOOT_Y     144
 #define BOOT_BAR_Y (BOOT_Y + 15 * BOOT_LINES + 5)
 
@@ -5372,7 +5575,7 @@ void ui_boot(bool sd_ok)
     }
     lcd_text((LCD_W - 15 * 7) / 2, 104, "PicoMultiLoader", C_BRIGHT, FONT_LARGE);
     char sub[32];
-    snprintf(sub, sizeof(sub), "PicoCalc  %s", uf2_chip_name());
+    snprintf(sub, sizeof(sub), "v" PML_VERSION "  PicoCalc  %s", uf2_chip_name());
     lcd_text((LCD_W - 6 * (int)strlen(sub)) / 2, 122, sub, C_DIM, FONT_SMALL);
     ui_boot_check("SD card", sd_ok ? "OK" : "missing", sd_ok);
 }
@@ -5451,6 +5654,8 @@ void ui_init(bool sd_ok)
     char last[PATH_MAX_LEN];
     char show_all[4];
     s_show_all = load_setting("files_all", show_all, sizeof(show_all)) && show_all[0] == '1';
+    char view[8];
+    s_list_view = load_setting("home_view", view, sizeof(view)) && strcmp(view, "list") == 0;
     if (!load_setting("start_dir", s_start_dir, sizeof(s_start_dir))) {
         s_start_dir[0] = '\0';
     }

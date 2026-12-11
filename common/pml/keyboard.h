@@ -2,6 +2,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 // Key codes reported by the PicoCalc keyboard firmware
@@ -25,6 +26,7 @@ enum {
     KEY_F10       = 0x90, // not 0x8A
     KEY_F10_ALT   = 0x8A, // in case a keyboard firmware sends this instead
     KEY_ESC       = 0xB1,
+    KEY_CAPS_LOCK = 0xC1,
     KEY_LEFT      = 0xB4,
     KEY_UP        = 0xB5,
     KEY_DOWN      = 0xB6,
@@ -59,6 +61,13 @@ void kbd_repeat_more(bool on);
 
 /** Battery charge in percent (0..100), or -1. Sets *charging if non-NULL. */
 int kbd_battery(bool *charging);
+
+/**
+ * The keyboard firmware ("PicoCalc BIOS") version, as "1.7 (0x17)": major.minor and the raw byte
+ * of register 0x01. Writes "unknown" and returns false if the keyboard does not answer or the byte
+ * is 0x00/0xFF.
+ */
+bool kbd_bios_version(char *out, size_t len);
 
 /** Set the LCD backlight (0..255). */
 void kbd_set_lcd_backlight(uint8_t level);

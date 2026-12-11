@@ -38,12 +38,12 @@ SD card root
 
 Home lists:
 
-* every **folder in the root** of the card that has an `app.ini` or an app file (`.uf2` on the
-  Picos, `.bin` on the ESP32-P4) in it, and
+* every **folder in the root** of the card that has an `app.ini`, or an app file (`.uf2` on the
+  Picos, `.bin` on the ESP32-P4) in it or in a folder below it (up to three levels down), and
 * every **app file in the root** itself. These show with their file name (without the extension)
   and a generic icon. There is no way to give them metadata, so use a folder.
 
-Folders deeper down are not scanned. Hidden files and folders, names starting with `.`, and
+Folders with nothing to run in them are not shown. Hidden files and folders, names starting with `.`, and
 `/pml` are skipped. Apps are sorted by name. A user can also add an app from anywhere on the card
 to Favourites (F2 in Files), and it then shows on Home too.
 
@@ -52,9 +52,11 @@ Which file a folder runs:
 | The folder has | Enter on Home |
 |---|---|
 | `binary` (or `binary.<board>`) in `app.ini`, and that file exists | Runs that file |
-| No `binary` key, and exactly one app file | Runs it |
-| No `binary` key, and several app files | Opens the folder on Home, one tile per app file (good for a collection, like `Games/`) |
-| No app file at all, but an `app.ini` | Opens the folder |
+| An `app.ini` with no `binary` key, and exactly one app file | Runs it |
+| An `app.ini` with no `binary` key, and several app files or none | Opens the folder on Home |
+| No `app.ini` | Opens the folder on Home, one tile per app file and folder in it, **even if it holds only one file** (good for a collection, like `Games/`) |
+
+So a folder runs straight from Home only when it has an `app.ini`.
 
 "Runs" means: the loader shows the [details screen](#what-the-details-screen-shows), the user
 presses Enter, and the loader flashes the app and starts it. If the app is already in flash, it

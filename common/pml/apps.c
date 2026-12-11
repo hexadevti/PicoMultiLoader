@@ -287,7 +287,7 @@ const char *apps_str(const apps_t *a, uint16_t off)
 }
 
 static bool add_app(apps_t *a, const char *path, const char *title, const char *binary, const char *icon, int cat,
-                    uint8_t flags)
+                    uint8_t flags, uint32_t size)
 {
     uint16_t used = a->used;
     app_t *e = &a->list[a->count];
@@ -300,6 +300,7 @@ static bool add_app(apps_t *a, const char *path, const char *title, const char *
     e->cat = (uint8_t)cat;
     e->flags = flags;
     e->recent = -1;
+    e->size = size;
     a->count++;
     return true;
 }
@@ -327,8 +328,54 @@ static int find_uf2(const char *dir, char *out, size_t len)
     return n;
 }
 
-// A folder with an app.ini or a .uf2 in it (extras: any folder).
-static void add_dir(apps_t *a, const char *path, uint8_t flags)
+// ---- does a folder hold anything to run ---------------------------------------------------------
+#define CONTENT_DEPTH 3 // how many folder levels below it are looked into
+
+static FILINFO s_cfi;          // one for every level: an entry is done with before going into it
+static char s_cpath[PATH_CAP]; // the folder being read, grown and cut back level by level
+
+static bool content_in(size_t len, int depth)
+{
+    FF_DIR d;
+    bool found = false;
+    if (f_opendir(&d, sd_path(s_cpath)) != FR_OK) {
+        return false;
+    }
+    while (!found && f_readdir(&d, &s_cfi) == FR_OK && s_cfi.fname[0]) {
+        if (hidden(&s_cfi)) {
+            continue;
+        }
+        if (!(s_cfi.fattrib & AM_DIR)) {
+            found = has_uf2_ext(s_cfi.fname);
+        } else if (depth > 0) {
+            size_t n = strlen(s_cfi.fname);
+            if (len + 1 + n < sizeof(s_cpath)) {
+                s_cpath[len] = '/';
+                memcpy(s_cpath + len + 1, s_cfi.fname, n + 1);
+                found = content_in(len + 1 + n, depth - 1);
+                s_cpath[len] = '\0';
+            }
+        }
+    }
+    f_closedir(&d);
+    return found;
+}
+
+// A PML_APP_EXT file in the folder, or in a folder in it (up to CONTENT_DEPTH levels down).
+static bool has_content(const char *dir)
+{
+    size_t len = strlen(dir);
+    if (len >= sizeof(s_cpath)) {
+        return false;
+    }
+    memcpy(s_cpath, dir, len + 1);
+    return content_in(len, CONTENT_DEPTH);
+}
+
+// A folder: an app (it has an app.ini), or a plain folder with something to run somewhere in it.
+// A plain folder always opens, even with one file in it: it is never run straight away. `any`: list
+// it even if empty (a favourite).
+static void add_dir(apps_t *a, const char *path, uint8_t flags, bool any)
 {
     char title[48], bin[64] = "", icon[32] = "", cat[16] = "", board[40];
     const char *name = strrchr(path, '/') + 1;
@@ -351,26 +398,23 @@ static void add_dir(apps_t *a, const char *path, uint8_t flags)
         }
         ini_get("category", cat, sizeof(cat));
     } else {
+        if (!any && !has_content(path)) {
+            return; // nothing to run in it
+        }
         snprintf(title, sizeof(title), "%s", name);
     }
-    if (!bin[0]) {
-        int n = find_uf2(path, bin, sizeof(bin));
-        if (n == 0 && !ini && !(flags & APP_EXTRA)) {
-            return; // just a folder
-        }
-        if (n != 1) {
-            bin[0] = '\0';
-        }
+    if (ini && !bin[0] && find_uf2(path, bin, sizeof(bin)) != 1) { // an app with no binary key: its one file
+        bin[0] = '\0';
     }
-    add_app(a, path, title, bin, icon, cat_of(cat), flags | APP_DIR);
+    add_app(a, path, title, bin, icon, cat_of(cat), flags | APP_DIR | (ini ? APP_INI : 0), 0);
 }
 
-static void add_file(apps_t *a, const char *path, uint8_t flags)
+static void add_file(apps_t *a, const char *path, uint8_t flags, uint32_t size)
 {
     char title[48];
     const char *name = strrchr(path, '/') + 1;
     snprintf(title, sizeof(title), "%.*s", (int)strlen(name) - 4, name);
-    add_app(a, path, title, "", "", APP_CAT_NONE, flags);
+    add_app(a, path, title, "", "", APP_CAT_NONE, flags, size);
 }
 
 bool apps_binary_path(const apps_t *a, const app_t *e, char *out, size_t len)
@@ -428,9 +472,9 @@ static void merge_list(apps_t *a, plist_t *l, bool fav, bool add)
                 continue;
             }
             if (fi.fattrib & AM_DIR) {
-                add_dir(a, path, APP_EXTRA);
+                add_dir(a, path, APP_EXTRA, true);
             } else if (has_uf2_ext(path)) {
-                add_file(a, path, APP_EXTRA);
+                add_file(a, path, APP_EXTRA, (uint32_t)fi.fsize);
             }
             if (i == a->count) {
                 continue; // not an app after all, or no room
@@ -463,14 +507,14 @@ void apps_scan_dir(apps_t *a, const char *dir)
                 continue;
             }
             if (fi.fattrib & AM_DIR) {
-                add_dir(a, path, root ? 0 : APP_EXTRA);
+                add_dir(a, path, root ? 0 : APP_EXTRA, false);
             } else if (has_uf2_ext(fi.fname)
 #if PML_MENU_FILES
                        && !(root && (strcasecmp(fi.fname, UF2_LOADER_GUI + 1) == 0 || // the loader itself
                                      strcasecmp(fi.fname, UF2_LOADER_CLASSIC + 1) == 0))
 #endif
             ) {
-                add_file(a, path, root ? 0 : APP_EXTRA);
+                add_file(a, path, root ? 0 : APP_EXTRA, (uint32_t)fi.fsize);
             }
         }
         f_closedir(&d);

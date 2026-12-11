@@ -38,6 +38,11 @@ include(pico_sdk_import.cmake)
 
 project(picomultiloader C CXX ASM)
 
+# The loader's version: one line in VERSION at the top of the repository (shown as "PML 1.3.2")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/../VERSION)
+file(STRINGS ${CMAKE_CURRENT_LIST_DIR}/../VERSION PML_VERSION LIMIT_COUNT 1)
+string(STRIP "${PML_VERSION}" PML_VERSION)
+
 # Use an existing picotool (e.g. -DPICOTOOL_EXE=C:/path/picotool.exe) instead of the one the SDK builds
 # from source, which can crash when the host compiler is very new.
 set(PICOTOOL_EXE "" CACHE FILEPATH "picotool executable to use (empty: let the SDK find or build one)")
@@ -182,6 +187,7 @@ foreach(LOADER ${LOADER_NAME} ${LOADER_CLASSIC})
 
     target_compile_definitions(${LOADER} PRIVATE
         PICOMULTILOADER_WIFI=${LOADER_WIFI}
+        PML_VERSION="${PML_VERSION}"
         PML_UI_CLASSIC=${UI_CLASSIC}
         PML_LOADER_FILE="/${LOADER}.uf2"
         PML_LOADER_GUI_NAME="${LOADER_NAME}.uf2"
@@ -238,6 +244,7 @@ foreach(LOADER ${LOADER_NAME} ${LOADER_CLASSIC})
     pico_enable_stdio_uart(${LOADER} 1)
     pico_enable_stdio_usb(${LOADER} 0)
     target_link_options(${LOADER} PRIVATE -Wl,--print-memory-usage)
+    pico_set_program_version(${LOADER} "${PML_VERSION}")
     pico_add_extra_outputs(${LOADER})
     if (LOADER_WIFI AND NOT PICO_PLATFORM MATCHES "rp2040")
         # The Wi-Fi files (no Wi-Fi, nothing to carry: the section is only its empty header).

@@ -1,9 +1,11 @@
-// keyboard.c - the PicoCalc's STM32 keyboard controller (keyboard.h): key events, Ctrl, auto-repeat
-// and the battery. The platform's kbd_bus.c does the I2C (kbd_bus_*).
+// keyboard.c - the PicoCalc's STM32 keyboard controller (keyboard.h): key events, Ctrl, auto-repeat,
+// the battery and the BIOS version. The platform's kbd_bus.c does the I2C (kbd_bus_*).
 #include "keyboard.h"
 
+#include <stdio.h>
 #include "plat.h"
 
+#define REG_VER   0x01 // firmware ("BIOS") version: major << 4 | minor (i2c_puppet)
 #define REG_FIFO  0x09 // key event FIFO: {state, key}
 #define REG_BK2   0x0A // LCD backlight
 #define REG_BAT   0x0B // battery: bits 0..6 percent, bit 7 charging
@@ -157,6 +159,22 @@ int kbd_battery(bool *charging)
     }
     int pct = r[1] & 0x7F;
     return pct > 100 ? 100 : pct;
+}
+
+bool kbd_bios_version(char *out, size_t len)
+{
+    uint8_t r[2];
+    if (!s_inited || !kbd_read(REG_VER, r)) {
+        snprintf(out, len, "unknown");
+        return false;
+    }
+    // The raw byte too: not every keyboard firmware is known to use the i2c_puppet encoding
+    if (r[1] == 0 || r[1] == 0xFF) {
+        snprintf(out, len, "unknown (0x%02X)", r[1]);
+        return false;
+    }
+    snprintf(out, len, "%u.%u (0x%02X)", r[1] >> 4, r[1] & 0x0F, r[1]);
+    return true;
 }
 
 void kbd_set_lcd_backlight(uint8_t level)

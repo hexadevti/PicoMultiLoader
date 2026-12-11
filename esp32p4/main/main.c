@@ -163,6 +163,9 @@ void app_main(void)
         ESP_LOGW(TAG, "No keyboard - is the PicoCalc switched on? Serial input still works.");
     }
     ui_boot_check("Keyboard", kbd_ok ? "OK" : "missing", kbd_ok);
+    char bios[24];
+    bool bios_ok = kbd_bios_version(bios, sizeof(bios));
+    ui_boot_check("BIOS", bios, bios_ok);
     bool charging = false;
     int battery = kbd_battery(&charging);
     char pct[20];

@@ -19,6 +19,10 @@
 #include "webserver.h"
 #endif
 
+#ifndef PML_VERSION // set by the build from VERSION at the top of the repository
+#define PML_VERSION "dev"
+#endif
+
 #define PATH_CAP  256
 #define LINE_CAP  128
 #define CAT_LINES 1000
@@ -349,8 +353,11 @@ static void cmd_df(shell_out_t out)
 
 static void cmd_about(shell_out_t out)
 {
-    outf(out, false, "PicoMultiLoader for the PicoCalc, %s", uf2_chip_name());
+    outf(out, false, "PicoMultiLoader " PML_VERSION " for the PicoCalc, %s", uf2_chip_name());
     outf(out, false, "Built %s", __DATE__);
+    char bios[24];
+    kbd_bios_version(bios, sizeof(bios));
+    outf(out, false, "PicoCalc BIOS: %s", bios);
     char name[40], version[24];
     if (uf2_installed(name, sizeof(name), version, sizeof(version))) {
         outf(out, false, "Installed app: %s %s", name, version);

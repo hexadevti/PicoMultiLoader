@@ -22,7 +22,11 @@ idf_component_register(SRCS "main.c" "ui_dispatch.c" "kbd_bus.c" "lcd_bus.c" "sd
                              esp_netif esp_event esp_http_server espressif__esp_wifi_remote espressif__esp_hosted
                              espressif__mdns lwip)
 
-target_compile_definitions(${COMPONENT_LIB} PRIVATE PICOMULTILOADER_WIFI=1)
+# The loader's version: one line in VERSION at the top of the repository (shown as "PML 1.3.2")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/../../VERSION)
+file(STRINGS ${CMAKE_CURRENT_LIST_DIR}/../../VERSION PML_VERSION LIMIT_COUNT 1)
+string(STRIP "${PML_VERSION}" PML_VERSION)
+target_compile_definitions(${COMPONENT_LIB} PRIVATE PICOMULTILOADER_WIFI=1 PML_VERSION="${PML_VERSION}")
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-unused-function)
 
 # Each menu's ui_* functions get their own names; ui_dispatch.c calls one set or the other

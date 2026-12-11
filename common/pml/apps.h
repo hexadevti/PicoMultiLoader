@@ -1,5 +1,6 @@
-// apps.h - the apps on the Home screen: every top-level folder with an app.ini or a .uf2 in it, and
-// the loose .uf2 files in the SD root. Favourites and recently run apps are kept as paths, one per
+// apps.h - the apps on the Home screen: every top-level folder with an app.ini, or with a .uf2 in it
+// or in a folder below it, and the loose .uf2 files in the SD root. Only a folder with an app.ini is
+// run from Home; any other folder opens, even if it holds just one .uf2. Favourites and recently run apps are kept as paths, one per
 // line, in /pml/favourites.txt and /pml/recents.txt; ones that aren't top-level apps are listed too.
 //
 // app.ini (all keys optional; " ;" starts a comment):
@@ -30,16 +31,18 @@ enum {
     APP_DIR   = 1, // a folder (else a loose .uf2)
     APP_FAV   = 2,
     APP_EXTRA = 4, // not in the root: listed because it is a favourite or was run recently
+    APP_INI   = 8, // a folder with an app.ini
 };
 
 typedef struct {
     uint16_t path;   // pool offsets: "/nes", "/uLisp.uf2"
     uint16_t title;
-    uint16_t binary; // folders: the .uf2 in it to run; APP_NONE = none or several (opens in Files)
+    uint16_t binary; // app.ini folders: the .uf2 in it to run; APP_NONE = none (the folder opens on Home)
     uint16_t icon;   // folders: icon file if app.ini names one other than icon.bmp
     uint8_t cat;
     uint8_t flags;
     int8_t recent;   // 0 = run last, -1 = not recently
+    uint32_t size;   // loose files: bytes
 } app_t;
 
 typedef struct {
@@ -61,7 +64,8 @@ const char *apps_cat_name(int cat);
 void apps_scan(apps_t *a);
 
 /** Fill `a` with what is in the folder `dir` ("" = the root, as apps_scan()): its .uf2 files, and
- *  its folders (any folder, flagged APP_EXTRA, except in the root). */
+ *  its folders that have an app.ini or something to run in them (flagged APP_EXTRA, except in the
+ *  root). */
 void apps_scan_dir(apps_t *a, const char *dir);
 
 /** A pool string, "" for APP_NONE. */

@@ -85,10 +85,14 @@ the selected app's version and description at the bottom.
 * **Favourites:** F2 adds or removes the selected app; favourites have a yellow star. Both lists
   are plain text files, `/pml/favourites.txt` and `/pml/recents.txt`.
 * **Search:** type to filter all the apps by name. Backspace deletes a letter, Esc clears.
+* **Views:** Caps Lock switches between the icons and a detailed list (name, and whether it is a
+  folder, an app or a file with its size), on every tab. The choice is kept. A name too long to
+  show whole scrolls when it is selected.
 * **Run:** Enter. The app already in flash has a green dot and starts at once; any other app is
   checked and flashed first (see [App details](#app-details)).
-* **Folders of apps:** a folder with several apps and no `app.ini` saying which one to run opens
-  on Home, with a **Back** tile. Back, Esc or Backspace go to the folder above; Tab goes straight
+* **Folders of apps:** a folder without an `app.ini` always opens on Home, even if it holds only
+  one app, with a **Back** tile. Only folders with an app file in them (or in a folder below them)
+  are shown. Back, Esc or Backspace go to the folder above; Tab goes straight
   back to the tabs. F3 opens that folder in Files.
 
 | <img src="docs/screenshots/gui/home-search.png" width="260" alt="Searching the apps"> | <img src="docs/screenshots/gui/home-folder.png" width="260" alt="A folder of apps on Home"> |
@@ -424,6 +428,10 @@ idf.py set-target esp32p4
 idf.py build
 idf.py -p COMx flash monitor
 ```
+
+**Version:** every build (ESP32-P4 and the Picos) takes its version from the one line in `VERSION`
+at the top of the repository. It shows in the top bar as `PML 1.3.2`, on the boot screen and in the
+terminal's `about`. Change it there before a release.
 
 **Chip revision:** `esp32p4/sdkconfig.defaults` targets v3.x silicon. Run `esptool.py chip_id` to
 check your chip. On a v1.x board, uncomment `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y`, delete
