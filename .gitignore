@@ -10,3 +10,4 @@ apps/build-rp2040/
 apps/build-rp2350/
 apps/dist/
 tools/__pycache__/
+build-bundle/

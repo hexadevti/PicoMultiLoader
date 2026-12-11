@@ -565,6 +565,17 @@ The builds fill `apps/dist/`, one folder per app (`MusicPlayer`, `TextEditor`, `
 of the SD card. Each app keeps its settings in its own folder. To add an app, see
 [apps/README.md](apps/README.md).
 
+### All apps in one zip
+
+`PicoMultiLoader-all-apps.zip`, on the release page, holds the bundled apps plus the latest release of
+every other PicoCalc app: emu8, emu16, pico-386, pico-amiga, pico-mac, PicoCraft and PicoCalc Studio.
+Unzip it onto the root of the SD card. Home shows only the apps with a binary for your board, and
+`APPS.txt` lists each app's version and release. No ROMs or copyrighted system disks are included.
+
+[tools/apps_bundle.py](tools/apps_bundle.py) makes the zip: it downloads each app's newest release
+that has a PicoMultiLoader zip (`gh` must be logged in), checks every folder, and writes
+`build-bundle/PicoMultiLoader-all-apps.zip`. To add an app, add it to `APPS` in the script.
+
 ## Building apps to load
 
 To give your app an icon, name, version and description on Home, package it as a folder with an
