@@ -5681,20 +5681,25 @@ void ui_init(bool sd_ok)
     // Wi-Fi autostart: bring the web server up in the background (the top icon shows its state)
     char web_auto[4];
     s_web_auto = load_setting("web_auto", web_auto, sizeof(web_auto)) && web_auto[0] == '1';
-    bool web_ok = true, autostart = s_web_auto && sd_ok;
+    bool web_ok = true, skipped = false, autostart = s_web_auto && sd_ok;
 #if PML_RES
     bool files = uf2_res_ready(); // else F4 installs them first
 #else
     bool files = true;
 #endif
     if (autostart && files) {
-        s_web_changes_seen = webserver_changes();
-        if (!(web_ok = webserver_start())) {
-            printf("ui: Wi-Fi autostart failed\n");
+        if (!webserver_autostart_ok()) {
+            skipped = true; // it froze the board last time: get to the menu, F4 still starts it
+            printf("ui: Wi-Fi autostart skipped: it did not finish last time\n");
+        } else {
+            s_web_changes_seen = webserver_changes();
+            if (!(web_ok = webserver_start())) {
+                printf("ui: Wi-Fi autostart failed\n");
+            }
         }
     }
-    ui_boot_check("Wi-Fi", !autostart ? "off" : !files ? "press F4" : web_ok ? "starting" : "failed",
-                  web_ok && files);
+    ui_boot_check("Wi-Fi", !autostart ? "off" : !files ? "press F4" : skipped ? "skipped" : web_ok ? "starting" : "failed",
+                  web_ok && files && !skipped);
 #endif
     char found[16];
     snprintf(found, sizeof(found), "%d found", s_apps.count);

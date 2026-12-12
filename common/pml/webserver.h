@@ -29,6 +29,11 @@ typedef struct {
 /** Start Wi-Fi and the HTTP server. The work happens in webserver_poll(); watch webserver_status(). */
 bool webserver_start(void);
 
+/** Call just before the switch-on autostart. False if the last switch-on's start never finished
+ *  (the board froze or reset while waking the radio, usually weak batteries): skip it this time.
+ *  The next switch-on tries again. */
+bool webserver_autostart_ok(void);
+
 /** Stop the server and Wi-Fi, dropping any open connections. */
 void webserver_stop(void);
 

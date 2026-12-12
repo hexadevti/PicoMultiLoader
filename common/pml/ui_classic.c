@@ -2358,7 +2358,9 @@ void ui_init(bool sd_ok)
     if ((res == RES_BLANK || res == RES_OLD) && sd_ok) {
         res_ensure(); // the first start of a new loader: nothing is lost
     }
-    if (s_web_auto && sd_ok && uf2_res_ready()) {
+    if (s_web_auto && sd_ok && uf2_res_ready() && !webserver_autostart_ok()) {
+        printf("ui: Wi-Fi autostart skipped: it did not finish last time\n");
+    } else if (s_web_auto && sd_ok && uf2_res_ready()) {
         s_web_changes_seen = webserver_changes();
         if (!webserver_start()) {
             printf("ui: Wi-Fi autostart failed\n");

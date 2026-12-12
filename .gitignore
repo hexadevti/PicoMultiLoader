@@ -11,3 +11,4 @@ apps/build-rp2350/
 apps/dist/
 tools/__pycache__/
 build-bundle/
+build-p4-diag/

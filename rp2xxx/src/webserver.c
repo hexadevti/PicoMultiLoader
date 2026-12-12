@@ -1388,6 +1388,11 @@ void webserver_wait_until(uint64_t until_us)
     }
 }
 
+bool webserver_autostart_ok(void)
+{
+    return true; // the CYW43439 starts with the RP2350, no separate spike to guard against
+}
+
 bool webserver_start(void)
 {
     if (s_status.state != WEB_OFF) {

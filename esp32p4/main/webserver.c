@@ -976,6 +976,44 @@ static esp_err_t start_http(void)
     return ESP_OK;
 }
 
+// ---- autostart guard ----------------------------------------------------------------------------
+// Waking the ESP32-C6 is a current spike: on weak batteries the board can freeze right there, at
+// every switch-on, before the menu ever shows. A flag in NVS is set before the autostart and
+// cleared when the start finishes (working or not); found still set, the last start never did.
+#define NVS_WIFI_BOOT "wifi_boot"
+
+static void autostart_flag(bool set)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    if (set) {
+        nvs_set_u8(h, NVS_WIFI_BOOT, 1);
+    } else {
+        nvs_erase_key(h, NVS_WIFI_BOOT);
+    }
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+bool webserver_autostart_ok(void)
+{
+    nvs_handle_t h;
+    uint8_t pending = 0;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, NVS_WIFI_BOOT, &pending);
+        nvs_close(h);
+    }
+    if (pending) {
+        ESP_LOGW(TAG, "Wi-Fi did not finish starting last time (weak batteries?): skipped this once");
+        autostart_flag(false); // the next switch-on tries again
+        return false;
+    }
+    autostart_flag(true);
+    return true;
+}
+
 static void web_task(void *arg)
 {
     esp_err_t err = wifi_init_once();
@@ -1007,6 +1045,7 @@ static void web_task(void *arg)
     set_state(WEB_RUNNING);
 
 done:
+    autostart_flag(false); // finished: the board survived waking the radio
     xEventGroupSetBits(s_events, BIT_DONE);
     vTaskDelete(NULL);
 }
